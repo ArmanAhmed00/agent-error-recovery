@@ -86,6 +86,27 @@ def play_expert(args) -> dict:
     return out
 
 
+def check_alfworld_installed() -> None:
+    try:
+        import alfworld.agents.environment.alfred_tw_env  # noqa: F401
+        import textworld  # noqa: F401
+    except ImportError as exc:
+        raise SystemExit(
+            f"ALFWorld cannot be imported ({exc}). Install it with "
+            "`pip install -r requirements-alfworld.txt` on x86_64 Linux (e.g. Kaggle); "
+            "textworld does not install on Apple-silicon Macs."
+        ) from None
+
+
+def check_errors(trajs: List[dict], max_error_rate: float = 0.05) -> None:
+    """Stops when too many games failed with an exception (not just unsolved)."""
+    errors = [t["error"] for t in trajs if t["error"]]
+    if len(errors) > max_error_rate * len(trajs):
+        top = Counter(e[:200] for e in errors).most_common(3)
+        raise SystemExit(f"{len(errors)}/{len(trajs)} games failed with an error; most common:\n"
+                         + "\n".join(f"  {n}x {e}" for e, n in top))
+
+
 def collect(game_ids, max_steps, data_root, workers, cache: Path, seed: int) -> List[dict]:
     if cache.exists():
         trajs = [json.loads(l) for l in cache.open()]
@@ -163,10 +184,12 @@ def main(argv=None):
     out = Path(args.out_dir)
     root = alfworld_data_root(args.alfworld_data)
 
+    check_alfworld_installed()
     games = list_games(root, "train")
     if args.limit_games:
         games = games[: args.limit_games]
     trajs = collect(games, base["max_steps"], str(root), args.workers, out / "trajectories.jsonl", seed)
+    check_errors(trajs)
     solved = [t for t in trajs if t["won"] and not t["error"]]
 
     tok = None

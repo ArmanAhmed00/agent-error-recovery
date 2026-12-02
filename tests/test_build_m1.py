@@ -75,3 +75,11 @@ def test_expert_trajectories_are_seeded():
     random.seed(123)  # global state before the call must not matter
     b = play_expert((g, 50, root, 42))
     assert a == b and a["won"] and not a["error"]
+
+
+def test_stops_when_games_error():
+    from src.train.build_m1 import check_errors
+    ok = [{"error": None}] * 99
+    check_errors(ok + [{"error": "boom"}])                     # 1 % errors: fine
+    with pytest.raises(SystemExit, match="ModuleNotFoundError"):
+        check_errors([{"error": "ModuleNotFoundError: No module named 'textworld'"}] * 10)

@@ -11,3 +11,6 @@ data/m1/train.jsonl
 data/m1/trajectories.jsonl
 # Kaggle results downloaded with `kaggle kernels output`
 kaggle_out/
+
+# ALFWorld game files (alfworld-download)
+alfworld_data/
