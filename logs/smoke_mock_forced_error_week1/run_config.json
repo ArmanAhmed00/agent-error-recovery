@@ -1,0 +1,15 @@
+{
+ "forced_action": "go to nowhere 1",
+ "max_steps": 50,
+ "model": "mock",
+ "prompt_version": "v1",
+ "run_id": "smoke_mock_forced_error_week1",
+ "sampling": {
+  "mock": true
+ },
+ "schema_version": 1,
+ "setting": "forced_error",
+ "task_list_name": "eval_ood_40",
+ "tasks": "eval_ood_40.json",
+ "window_turns": 12
+}

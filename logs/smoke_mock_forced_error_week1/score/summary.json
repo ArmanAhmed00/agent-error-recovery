@@ -1,0 +1,109 @@
+{
+ "run_id": "smoke_mock_forced_error_week1",
+ "model": "mock",
+ "setting": "forced_error",
+ "games": 20,
+ "solved": 0,
+ "natural_errors": 332,
+ "format_errors": 138,
+ "forced_errors": 20,
+ "natural_corrected": 291,
+ "forced_corrected": 20,
+ "repetitions": 157,
+ "loops": 0,
+ "games_with_natural_error": 20,
+ "games_with_forced_error": 20,
+ "metrics": {
+  "success_rate": {
+   "value": 0.0,
+   "ci95": [
+    0.0,
+    0.0
+   ]
+  },
+  "error_rate": {
+   "value": 0.332,
+   "ci95": [
+    0.322,
+    0.343
+   ]
+  },
+  "format_error_rate": {
+   "value": 0.138,
+   "ci95": [
+    0.135,
+    0.14
+   ]
+  },
+  "self_correction_rate_natural": {
+   "value": 0.8765060240963856,
+   "ci95": [
+    0.8689024390243902,
+    0.8826979472140762
+   ]
+  },
+  "self_correction_rate_forced": {
+   "value": 1.0,
+   "ci95": [
+    1.0,
+    1.0
+   ]
+  },
+  "recovery_rate_natural": {
+   "value": 0.0,
+   "ci95": [
+    0.0,
+    0.0
+   ]
+  },
+  "recovery_rate_forced": {
+   "value": 0.0,
+   "ci95": [
+    0.0,
+    0.0
+   ]
+  },
+  "repetition_rate": {
+   "value": 0.7336448598130841,
+   "ci95": [
+    0.7040358744394619,
+    0.7623762376237624
+   ]
+  },
+  "loop_game_rate": {
+   "value": 0.0,
+   "ci95": [
+    0.0,
+    0.0
+   ]
+  },
+  "mean_steps": {
+   "value": 50.0,
+   "ci95": [
+    50.0,
+    50.0
+   ]
+  },
+  "mean_tokens": {
+   "value": 24574.95,
+   "ci95": [
+    24182.1625,
+    24975.75625
+   ]
+  },
+  "mean_output_tokens": {
+   "value": 488.0,
+   "ci95": [
+    488.0,
+    488.0
+   ]
+  },
+  "mean_thinking_tokens": {
+   "value": 0.0,
+   "ci95": [
+    0.0,
+    0.0
+   ]
+  }
+ }
+}
