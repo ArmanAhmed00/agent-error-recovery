@@ -210,3 +210,22 @@ def test_real_alfworld_mock_model(tmp_path):
     forced = [r for r in recs if r.forced_error]
     assert len(forced) == 1 and forced[0].step == tasks["games"][0]["forced_step"]
     assert forced[0].observation == "Nothing happens."
+
+
+@pytest.mark.skipif(not os.environ.get("ALFWORLD_DATA"), reason="needs ALFWORLD_DATA (alfworld-download)")
+def test_planner_library_loaded_once_and_one_game_at_a_time():
+    """Regression: one 32 MB libdownward.so copy per game used to fill the disk."""
+    pytest.importorskip("alfworld")
+    from src.harness.env import AlfWorldGame
+    from src.tasks import REPO_ROOT, load_task_list
+
+    games = [g["game_id"] for g in load_task_list(REPO_ROOT / "data" / "tasks" / "eval_ood_40.json")["games"][:5]]
+    for g in games:
+        with AlfWorldGame(g, 50) as game:
+            game.reset()
+            assert game.step("look").observation
+    maps = [l for l in open("/proc/self/maps") if "libdownward" in l and l.split()[1].startswith("r-x")]
+    assert len(maps) == 1
+    with AlfWorldGame(games[0], 50):
+        with pytest.raises(RuntimeError, match="still open"):
+            AlfWorldGame(games[1], 50)

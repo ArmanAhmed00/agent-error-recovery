@@ -101,6 +101,11 @@ stop if they are persisted. Check the merged model in Notebook A with
 - **ALFWorld facts checked on a live game**: placing is `move X to Y` (`put` fails),
   commands are case-sensitive, the env sets `done` on step 50, `extra.gamefile` is only
   set at `reset()`; the hand-coded expert sometimes issues `help` (dropped from M1 data).
+- **Two ALFWorld traps fixed in our code**: (1) TextWorld loads a fresh 32 MB copy of
+  the planner library for every game and never frees its disk space, which filled the
+  disk after ~1,000 games; `src/harness/env.py` now loads it once per process (checked:
+  identical games, one copy). (2) The hand-coded expert uses unseeded `random.choice`;
+  `build_m1.py` seeds it per game, so M1 data is reproducible.
 - **Training** uses the plain `transformers.Trainer` with our labels (TRL's SFTTrainer
   would rebuild them). `warmup_steps: 0.03` (3 %) is not in the spec; set 0 to disable.
 

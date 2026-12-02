@@ -15,6 +15,33 @@ from src.tasks import alfworld_data_root, game_file
 
 NOTHING_HAPPENS = "Nothing happens."
 
+_lib_cache: dict = {}
+
+
+def _share_downward_lib() -> None:
+    """Load fast-downward's 32 MB libdownward.so once per process.
+
+    TextWorld's PddlEnv calls fast_downward.load_lib() in its constructor, which copies
+    the library to a temp dir and dlopens the copy; the copy is never unloaded, so its
+    disk space stays in use until the process exits. One env per game therefore leaks
+    32 MB of disk per game (found when 3553 expert games filled the disk). The library is
+    built to be reused: PddlEnv.load() re-initialises it per game (AlfredTWEnv plays all
+    games through one env). We reuse one copy and allow one open game per process.
+    """
+    import fast_downward
+
+    if getattr(fast_downward, "_aer_shared", False):
+        return
+    original = fast_downward.load_lib
+
+    def load_once():
+        if "lib" not in _lib_cache:
+            _lib_cache["lib"] = original()
+        return _lib_cache["lib"]
+
+    fast_downward.load_lib = load_once
+    fast_downward._aer_shared = True
+
 
 @dataclass
 class StepResult:
@@ -26,7 +53,13 @@ class StepResult:
 
 
 class AlfWorldGame:
-    """Plays one game. ``expert=True`` adds the hand-coded expert's next action."""
+    """Plays one game. ``expert=True`` adds the hand-coded expert's next action.
+
+    Only one game may be open per process at a time (the planner library is shared);
+    use it as a context manager, or call close() before opening the next game.
+    """
+
+    _open = 0
 
     def __init__(self, game_id: str, max_steps: int, data_root: Optional[str] = None, expert: bool = False):
         import textworld
@@ -38,7 +71,11 @@ class AlfWorldGame:
             AlfredInfos,
         )
 
+        if AlfWorldGame._open:
+            raise RuntimeError("another AlfWorldGame is still open in this process; close it first")
+        _share_downward_lib()
         self.game_id = game_id
+        self._closed = False
         path = game_file(alfworld_data_root(data_root), game_id)
         if not path.exists():
             raise FileNotFoundError(f"{path} (is ALFWORLD_DATA set and alfworld-download done?)")
@@ -53,6 +90,7 @@ class AlfWorldGame:
         )
         self._env = textworld.gym.make(env_id)
         self._expert = expert
+        AlfWorldGame._open += 1
 
     def _result(self, obs, dones, infos) -> StepResult:
         return StepResult(
@@ -72,7 +110,10 @@ class AlfWorldGame:
         return self._result(obs, dones, infos)
 
     def close(self) -> None:
-        self._env.close()
+        if not self._closed:
+            self._closed = True
+            AlfWorldGame._open -= 1
+            self._env.close()
 
     def __enter__(self) -> "AlfWorldGame":
         return self

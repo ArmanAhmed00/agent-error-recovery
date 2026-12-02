@@ -59,3 +59,19 @@ def test_help_steps_dropped():
     t = traj(3)
     t["steps"].insert(1, {"action": "help", "observation": "Available commands: ..."})
     assert [s["action"] for s in clean_steps(t)] == ["go to shelf 0", "go to shelf 1", "go to shelf 2"]
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ALFWORLD_DATA"), reason="needs ALFWORLD_DATA")
+def test_expert_trajectories_are_seeded():
+    """ALFWorld's expert uses unseeded random.choice; play_expert seeds it per game."""
+    pytest.importorskip("alfworld")
+    import random
+    from src.tasks import alfworld_data_root, list_games
+    from src.train.build_m1 import play_expert
+
+    root = str(alfworld_data_root())
+    g = next(x for x in list_games(root, "train") if "look_at_obj_in_light-TissueBox-None-DeskLamp-301" in x)
+    a = play_expert((g, 50, root, 42))
+    random.seed(123)  # global state before the call must not matter
+    b = play_expert((g, 50, root, 42))
+    assert a == b and a["won"] and not a["error"]

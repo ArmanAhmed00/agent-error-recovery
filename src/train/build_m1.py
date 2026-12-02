@@ -62,10 +62,16 @@ def templated_thought(action: str) -> str:
 
 
 def play_expert(args) -> dict:
-    game_id, max_steps, data_root = args
+    game_id, max_steps, data_root, seed = args
     from src.harness.env import AlfWorldGame
 
-    out = {"game_id": game_id, "task_type": task_type_of(game_id), "steps": [], "won": False, "error": None}
+    # ALFWorld's hand-coded expert explores with unseeded random.choice: seed it per
+    # game (string seeds are hashed deterministically) so the data is reproducible and
+    # independent of worker scheduling.
+    random.seed(f"{seed}:{game_id}")
+
+    out = {"game_id": game_id, "task_type": task_type_of(game_id), "seed": seed, "steps": [], "won": False,
+           "error": None}
     try:
         with AlfWorldGame(game_id, max_steps, data_root=data_root, expert=True) as game:
             r = game.reset()
@@ -80,17 +86,19 @@ def play_expert(args) -> dict:
     return out
 
 
-def collect(game_ids, max_steps, data_root, workers, cache: Path) -> List[dict]:
+def collect(game_ids, max_steps, data_root, workers, cache: Path, seed: int) -> List[dict]:
     if cache.exists():
         trajs = [json.loads(l) for l in cache.open()]
-        if sorted(t["game_id"] for t in trajs) == sorted(game_ids):
+        if sorted(t["game_id"] for t in trajs) == sorted(game_ids) and not any(t["error"] for t in trajs) \
+                and all(t.get("seed") == seed for t in trajs):
             print(f"using cached trajectories: {cache}")
             return trajs
         print(f"{cache} does not match the game list; recollecting")
     t0 = time.time()
-    jobs = [(g, max_steps, data_root) for g in game_ids]
+    jobs = [(g, max_steps, data_root, seed) for g in game_ids]
     trajs = []
-    with Pool(workers) as pool:
+    # maxtasksperchild bounds anything a game leaves behind in a worker
+    with Pool(workers, maxtasksperchild=200) as pool:
         for i, t in enumerate(pool.imap_unordered(play_expert, jobs, chunksize=4), 1):
             trajs.append(t)
             if i % 250 == 0 or i == len(jobs):
@@ -158,7 +166,7 @@ def main(argv=None):
     games = list_games(root, "train")
     if args.limit_games:
         games = games[: args.limit_games]
-    trajs = collect(games, base["max_steps"], str(root), args.workers, out / "trajectories.jsonl")
+    trajs = collect(games, base["max_steps"], str(root), args.workers, out / "trajectories.jsonl", seed)
     solved = [t for t in trajs if t["won"] and not t["error"]]
 
     tok = None
