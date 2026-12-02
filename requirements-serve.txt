@@ -1,0 +1,3 @@
+# Serving notebook only (pulls torch==2.14.0). Has sm_75 (T4) kernels; on T4 attention
+# falls back from FlashAttention (Ampere+) to Triton. Not yet verified on a Kaggle T4.
+vllm==0.34.0

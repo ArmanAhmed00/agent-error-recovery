@@ -1,0 +1,2 @@
+# ALFWorld text environment (x86_64 Linux / Kaggle; no aarch64 wheel for textworld)
+alfworld==0.4.2

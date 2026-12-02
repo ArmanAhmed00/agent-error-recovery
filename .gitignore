@@ -4,4 +4,8 @@ __pycache__/
 .pytest_cache/
 checkpoints/
 outputs/
+server_logs/
 *.egg-info/
+# regenerable with `python -m src.train.build_m1` (seeded); data_card.* is committed
+data/m1/train.jsonl
+data/m1/trajectories.jsonl
