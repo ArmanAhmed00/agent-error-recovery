@@ -2,7 +2,7 @@
 
 The tokenizer is loaded from $QWEN_TOKENIZER (a local folder or hub id), default
 "Qwen/Qwen2.5-7B-Instruct" (downloads ~10 MB of tokenizer files once, no weights).
-Skipped if transformers is missing or the tokenizer cannot be loaded (offline).
+Skipped if transformers or jinja2 is missing or the tokenizer cannot be loaded (offline).
 """
 
 import os
@@ -10,6 +10,8 @@ import os
 import pytest
 
 transformers = pytest.importorskip("transformers")
+# apply_chat_template needs jinja2, which transformers 5.x does not install itself
+pytest.importorskip("jinja2")
 
 from src.prompt import History, Turn, build_messages  # noqa: E402
 from src.train.masking import IGNORE_INDEX, collate, tokenize_with_labels  # noqa: E402

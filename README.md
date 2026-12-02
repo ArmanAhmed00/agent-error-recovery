@@ -28,8 +28,8 @@ uv venv && source .venv/bin/activate          # skip if .venv already exists
 uv pip install -r requirements.txt
 pytest                                         # GPU never needed
 ```
-Optional extras for more tests: `transformers` (loss-masking tests download the Qwen2.5
-tokenizer, ~10 MB) and `alfworld` + `ALFWORLD_DATA` (real-game harness test). Tests that
+Optional extras for more tests: `transformers` + `jinja2` (loss-masking tests download
+the Qwen2.5 tokenizer, ~10 MB; transformers 5.x does not install jinja2 itself) and `alfworld` + `ALFWORLD_DATA` (real-game harness test). Tests that
 need them are skipped otherwise.
 
 ALFWorld needs x86_64 Linux: `textworld` has no aarch64 wheel and fails to build in
