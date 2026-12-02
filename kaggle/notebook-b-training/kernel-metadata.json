@@ -1,0 +1,16 @@
+{
+  "id": "KAGGLE_USERNAME/aer-week1-b-m1-data-qlora",
+  "title": "AER week1 B M1 data QLoRA",
+  "code_file": "aer-week1-b-m1-data-qlora.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "true",
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

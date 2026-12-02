@@ -9,3 +9,5 @@ server_logs/
 # regenerable with `python -m src.train.build_m1` (seeded); data_card.* is committed
 data/m1/train.jsonl
 data/m1/trajectories.jsonl
+# Kaggle results downloaded with `kaggle kernels output`
+kaggle_out/
