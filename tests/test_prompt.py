@@ -6,6 +6,7 @@ from src.prompt import (
     History,
     Turn,
     build_messages,
+    clean_initial_observation,
     format_turn,
     parse_action,
     parse_turn,
@@ -42,6 +43,11 @@ INIT = "You are in the middle of a room. Looking quickly around you, you see a d
         ("hmm, the desk\n</think>\n\nThought: x\nAction: go to desk 1", "go to desk 1"),  # template opened <think>
         ("Action: move mug 1 to desk 1", "move mug 1 to desk 1"),
         ("Thought: x\nAction: go to desk 1 (to look for the mug)", "go to desk 1 (to look for the mug)"),  # kept: env decides
+        ("Thought: x\nAction: look!", "look"),
+        ("1. Action: look", "look"),
+        # first action wins even when it is inline and a label line follows
+        ("I will go. Action: go to desk 1\nAction: look", "go to desk 1"),
+        ("Thought: a\nThought: b. Action: look", "look"),
     ],
 )
 def test_parse_action(text, expected):
@@ -59,6 +65,7 @@ def test_parse_action(text, expected):
         "Thought: x\nAction:",
         "Thought: x\nAction:   ",
         "Thought: x\nAction:\nThought: y",                    # next line is another label
+        "Thought: x\nAction:\nObservation: You see a mug 1.",  # hallucinated observation, not a command
         "<think>Action: go to desk 1 ... still thinking",      # thinking ran out of tokens
         "Thought: I need to take action: find the mug",       # lowercase 'action:' inside a thought
     ],
@@ -115,6 +122,13 @@ def test_build_messages_inference_shape():
     assert msgs[1]["content"] == INIT
     assert msgs[2]["content"] == "Thought: t0\nAction: go to desk 0"
     assert msgs[-1]["content"] == "obs 1"
+
+
+def test_welcome_banner_removed():
+    raw = "-= Welcome to TextWorld, ALFRED! =-\n\n" + INIT  # exactly what env.reset() returns
+    assert clean_initial_observation(raw) == INIT
+    assert clean_initial_observation(INIT) == INIT
+    assert build_messages(History(raw))[1]["content"] == INIT
 
 
 def test_build_messages_empty_history():

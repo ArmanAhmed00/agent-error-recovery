@@ -6,14 +6,16 @@ The SAME functions are used at inference time (harness) and to build training da
 Conversation layout produced by ``build_messages``::
 
     system     SYSTEM_PROMPT (fixed)
-    user       initial ALFWorld observation (room description + "Your task is to: ...")
+    user       initial ALFWorld observation, welcome banner removed
+               (room description + "Your task is to: ...")
     assistant  "Thought: ...\\nAction: ..."
     user       observation after that action
     assistant  ...
     ...
 
-Command names follow the grammar shipped with alfworld 0.4.2 (alfworld/data/alfred.twl2):
-placing an object is ``move X to Y``; older ReAct prompts use ``put X in/on Y``.
+Command names follow the grammar shipped with alfworld 0.4.2 (alfworld/data/alfred.twl2),
+checked against a live game: placing an object is ``move X to Y``; ``put X in/on Y``
+(used by older ReAct prompts) returns "Nothing happens.". Commands are case-sensitive.
 """
 
 from __future__ import annotations
@@ -106,6 +108,18 @@ def render_turn(turn: Turn) -> str:
     return strip_thinking(turn.raw_output or "")
 
 
+_BANNER = re.compile(r"^\s*-= Welcome to TextWorld, ALFRED! =-\s*")
+
+
+def clean_initial_observation(obs: str) -> str:
+    """Drops the "-= Welcome to TextWorld, ALFRED! =-" banner that starts every game.
+
+    Idempotent. Applied inside ``build_messages``, so callers may pass the raw
+    observation from ``env.reset()``.
+    """
+    return _BANNER.sub("", obs).strip()
+
+
 def build_messages(history: History, max_turns: Optional[int] = None) -> List[Dict[str, str]]:
     """Chat messages for ``history``.
 
@@ -119,7 +133,7 @@ def build_messages(history: History, max_turns: Optional[int] = None) -> List[Di
     if max_turns is not None and max_turns < 1:
         raise ValueError("max_turns must be >= 1 or None")
     turns = history.turns
-    first_user = history.initial_observation
+    first_user = clean_initial_observation(history.initial_observation)
     if max_turns is not None and len(turns) > max_turns:
         omitted = len(turns) - max_turns
         turns = turns[-max_turns:]
@@ -156,7 +170,7 @@ _LABEL_LINE = re.compile(
 # Inline fallback is case-sensitive so "...take action: x" inside a thought is not
 # mistaken for a label.
 _INLINE_ACTION = re.compile(r"\b(?:Action|ACTION)\s*\**\s*[:：]\s*\**\s*(.*)$")
-_EDGE_JUNK = " \t`'\"*.。"
+_EDGE_JUNK = " \t`'\"*.。!"
 
 
 def strip_thinking(text: str) -> str:
@@ -189,12 +203,14 @@ def _clean_thought(s: str) -> Optional[str]:
 def parse_turn(text: Optional[str]) -> ParsedTurn:
     """Extracts thought and action from a model completion.
 
-    Rules: thinking blocks are removed; the FIRST "Action:" label wins (later ones, e.g.
-    hallucinated future steps, are ignored); the action is the rest of that line, or
-    the next non-empty line if the label line is empty; the action is lowercased,
-    whitespace-collapsed and stripped of quotes, backticks and a trailing period. The
-    thought is the first "Thought:" before the action. If no line starts with
-    "Action:", an inline "... Action: x" is accepted as a fallback. No action -> None.
+    Rules: thinking blocks are removed; lines are scanned top to bottom and the FIRST
+    action wins, whether it is a line starting with "Action:" or an inline
+    "... Action: x" (inline matching is case-sensitive). Later actions, e.g.
+    hallucinated future steps, are ignored. The action is the rest of that line, or the
+    next non-empty line if the label line is empty and that line has no ':'. It is
+    lowercased (ALFWorld commands are case-sensitive and all lowercase),
+    whitespace-collapsed and stripped of quotes, backticks and trailing '.'/'!'. The
+    thought is the first "Thought:" before the action. No action -> None.
     """
     if not text:
         return ParsedTurn(None, None)
@@ -203,28 +219,25 @@ def parse_turn(text: Optional[str]) -> ParsedTurn:
     thought: Optional[str] = None
     for i, line in enumerate(lines):
         m = _LABEL_LINE.match(line)
-        if not m:
-            continue
-        label, content = m.group(1).lower(), m.group(2)
-        if label == "thought":
-            if thought is None:
-                # "Thought: x Action: y" on one line
-                inline = _INLINE_ACTION.search(content)
-                if inline:
-                    return ParsedTurn(_clean_thought(content[: inline.start()]), _clean_action(inline.group(1)))
-                thought = _clean_thought(content)
-            continue
-        action = _clean_action(content)
-        if action is None:
-            nxt = next((l for l in lines[i + 1:] if l.strip()), None)
-            if nxt is not None and not _LABEL_LINE.match(nxt):
-                action = _clean_action(nxt)
-        return ParsedTurn(thought, action)
+        if m and m.group(1).lower() == "action":
+            action = _clean_action(m.group(2))
+            if action is None:
+                # "Action:" alone on its line: accept the next non-empty line only if it
+                # looks like a bare command (commands never contain ':'; this rejects a
+                # hallucinated "Observation: ..." or another label).
+                nxt = next((l for l in lines[i + 1:] if l.strip()), None)
+                if nxt is not None and ":" not in nxt and "：" not in nxt:
+                    action = _clean_action(nxt)
+            return ParsedTurn(thought, action)
 
-    for line in lines:
-        inline = _INLINE_ACTION.search(line)
-        if inline:
+        content = m.group(2) if m else line
+        inline = _INLINE_ACTION.search(content)
+        if inline:  # "Thought: x. Action: y" or "I will go. Action: y" on one line
+            if m and thought is None:
+                thought = _clean_thought(content[: inline.start()])
             return ParsedTurn(thought, _clean_action(inline.group(1)))
+        if m and thought is None:
+            thought = _clean_thought(content)
     return ParsedTurn(thought, None)
 
 
