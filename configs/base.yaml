@@ -1,0 +1,12 @@
+# Shared settings. Paths are relative to the repo root.
+seed: 42
+max_steps: 50            # step limit per game (also checked by src.schema.validate_log)
+history_window: null     # turns of history in the prompt; null = full history (OPEN QUESTION)
+
+paths:
+  tasks_dir: data/tasks
+  logs_dir: logs
+
+alfworld:
+  eval_split: eval_out_of_distribution   # 134 unseen games
+  subset_size: 40
