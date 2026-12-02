@@ -1,0 +1,33 @@
+# Models and serving settings for vLLM on Kaggle T4s (no bf16 -> dtype half).
+# Weights in fp16: Qwen2.5-7B ~15.2 GB, Qwen3-8B ~16.4 GB -> neither fits one 16 GB T4,
+# so the default is tensor parallel over 2xT4. `--awq` serves the AWQ checkpoint on 1 T4.
+
+models:
+  qwen2.5-7b:
+    hf_id: Qwen/Qwen2.5-7B-Instruct
+    awq_id: Qwen/Qwen2.5-7B-Instruct-AWQ
+    served_name: qwen2.5-7b
+    thinking_switch: false
+  qwen3-8b:
+    hf_id: Qwen/Qwen3-8B
+    awq_id: Qwen/Qwen3-8B-AWQ
+    served_name: qwen3-8b
+    thinking_switch: true      # chat_template_kwargs={"enable_thinking": true/false}
+  m1:
+    hf_id: outputs/m1-merged   # written by src/serve/merge.py (repo-relative path)
+    served_name: m1
+    thinking_switch: false
+
+serving:
+  dtype: half
+  tensor_parallel_size: 2
+  max_model_len: 8192          # 12-turn prompt (~1.5k tokens) + up to 4k thinking
+  gpu_memory_utilization: 0.90
+  port: 8000
+  seed: 42
+
+sampling:                      # the same for every model and condition
+  temperature: 0.0             # greedy
+  top_p: 1.0
+  max_tokens: 256              # non-thinking turn: two short lines
+  max_tokens_thinking: 4096
