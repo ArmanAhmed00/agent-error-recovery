@@ -1,7 +1,16 @@
 # Shared settings. Paths are relative to the repo root.
 seed: 42
 max_steps: 50            # step limit per game (also checked by src.schema.validate_log)
-history_window: null     # turns of history in the prompt; null = full history (OPEN QUESTION)
+
+# Prompt history: a window covers `window_turns` agent turns INCLUDING the one being
+# generated. Inference shows the last window_turns-1 completed turns; each M1 training
+# example is a window of up to window_turns turns. The prompt prefix is identical in both.
+window_turns: 12
+
+forced_error:
+  action: "go to nowhere 1"   # fixed invalid command; the harness checks ALFWorld rejects it
+  step_min: 2                 # forced step drawn per game, uniform in [step_min, step_max]
+  step_max: 8
 
 paths:
   tasks_dir: data/tasks
