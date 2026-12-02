@@ -70,7 +70,7 @@ class StepRecord(BaseModel):
     prompt_tokens: int = Field(ge=0)
     output_tokens: int = Field(ge=0)
     thinking_tokens: int = Field(ge=0)
-    latency_s: float = Field(ge=0)
+    latency_s: float = Field(ge=0, allow_inf_nan=False)
 
     done: bool
     success: bool

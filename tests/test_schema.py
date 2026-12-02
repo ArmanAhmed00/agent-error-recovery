@@ -56,6 +56,8 @@ def test_int_latency_accepted():
         dict(step="0"),                           # no str->int coercion
         dict(step=-1),
         dict(prompt_tokens=-5),
+        dict(latency_s=float("inf")),
+        dict(latency_s=float("nan")),
         dict(setting="thinking"),                 # unknown setting
         dict(run_id=""),
         dict(format_error=True),                  # format error but action given
