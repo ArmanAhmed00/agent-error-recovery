@@ -1,0 +1,44 @@
+# QLoRA fine-tuning. M2 and M3 reuse every value here unchanged (only `data` and
+# `output_dir` change). T4: no bf16 -> fp16 compute everywhere.
+base_model: Qwen/Qwen2.5-7B-Instruct
+seed: 42
+max_length: 2048
+output_dir: outputs/m1            # checkpoints + final adapter (outputs/m1/final)
+
+data:
+  path: data/m1/train.jsonl
+  n_examples: 10000
+
+quantization:
+  load_in_4bit: true
+  bnb_4bit_quant_type: nf4
+  bnb_4bit_compute_dtype: float16
+  bnb_4bit_use_double_quant: true
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  target_modules: all-linear      # every linear layer except lm_head
+  bias: none
+
+training:
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 16
+  learning_rate: 2.0e-4
+  lr_scheduler_type: cosine
+  warmup_steps: 0.03              # float < 1 = ratio of total steps (transformers 5); not in the spec, 0 disables
+  num_train_epochs: 1
+  gradient_checkpointing: true
+  fp16: true
+  bf16: false
+  optim: paged_adamw_8bit
+  max_grad_norm: 1.0
+  save_steps: 500
+  save_total_limit: 3
+  logging_steps: 10
+  dataloader_num_workers: 2
+
+timing:
+  steps: 200                      # optimizer steps for the timing run
+  budget_hours: 8
