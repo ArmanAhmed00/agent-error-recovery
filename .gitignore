@@ -14,3 +14,7 @@ kaggle_out/
 
 # ALFWorld game files (alfworld-download)
 alfworld_data/
+
+# macOS / local secrets
+.DS_Store
+.env
