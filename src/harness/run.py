@@ -3,11 +3,17 @@
     python -m src.harness.run --model qwen2.5-7b --setting normal \
         --tasks data/tasks/eval_ood_40.json --run-id qwen25_normal_40
 
-    # Qwen3 with thinking on / off
+    # Qwen3 with thinking on / off / only after a mistake, optionally with a thinking budget
     python -m src.harness.run --model qwen3-8b --thinking on  --setting forced_error ...
+    python -m src.harness.run --model qwen3-8b --thinking after_error ...
+    python -m src.harness.run --model qwen3-8b --thinking on --thinking-budget 512 ...
 
     # CPU dry run without a server (scripted mock model)
     python -m src.harness.run --mock --setting forced_error --limit 2 --run-id dryrun ...
+
+--parallel N plays N games at once (one process each; vLLM batches the requests, which is
+several times faster than one game at a time on a T4). Batched greedy decoding can differ
+from single-request decoding in rare near-ties, so use the same N for runs you compare.
 
 Every game is played with the same prompt (src.prompt), step limit and parser, and is
 appended to logs/<run_id>/steps.jsonl only once it is finished, so the run is
@@ -37,7 +43,7 @@ from typing import Callable, Dict, List, Optional
 
 import yaml
 
-from src.harness.client import Completion, MockClient, OpenAIChatClient
+from src.harness.client import AfterErrorThinkingClient, Completion, MockClient, OpenAIChatClient
 from src.harness.env import AlfWorldGame, is_invalid
 from src.prompt import (
     FORMAT_ERROR_OBSERVATION,
@@ -134,19 +140,42 @@ def check_run_config(run_dir: Path, config: dict) -> None:
     path.write_text(json.dumps(config, indent=1, sort_keys=True) + "\n")
 
 
+_WORKER: dict = {}  # (spec, client, factory) for forked worker processes
+
+
+def _play_in_worker(task):
+    records, wall = play_game(task, _WORKER["client"], _WORKER["spec"], _WORKER["factory"])
+    return task, records, wall
+
+
+def _results(todo, client, spec, game_factory, parallel: int):
+    """(task, records, wall) per game as games finish. parallel > 1: that many games at
+    once, each in its own forked process (ALFWorld allows one open game per process);
+    the server batches their requests. Only this process writes the log."""
+    if parallel <= 1 or len(todo) <= 1:
+        for task in todo:
+            yield (task, *play_game(task, client, spec, game_factory))
+        return
+    import multiprocessing as mp
+
+    _WORKER.update(client=client, spec=spec, factory=game_factory)
+    with mp.get_context("fork").Pool(min(parallel, len(todo)), maxtasksperchild=50) as pool:
+        yield from pool.imap_unordered(_play_in_worker, todo)
+
+
 def run(spec: RunSpec, tasks: List[dict], client, logs_dir: Path,
         game_factory: Callable[[str], AlfWorldGame], limit: Optional[int] = None,
-        verbose: bool = True) -> List[GameStats]:
+        verbose: bool = True, parallel: int = 1) -> List[GameStats]:
     log_path = run_log_path(logs_dir, spec.run_id)
     done_ids = completed_games(log_path, max_steps=spec.max_steps)
     if limit is not None:
         tasks = tasks[:limit]
     todo = [t for t in tasks if t["game_id"] not in done_ids]
     if verbose:
-        print(f"[{spec.run_id}] {len(done_ids)} games already logged, {len(todo)} to play", flush=True)
+        print(f"[{spec.run_id}] {len(done_ids)} games already logged, {len(todo)} to play"
+              + (f", {parallel} at a time" if parallel > 1 else ""), flush=True)
     stats = []
-    for i, task in enumerate(todo, 1):
-        records, wall = play_game(task, client, spec, game_factory)
+    for i, (task, records, wall) in enumerate(_results(todo, client, spec, game_factory, parallel), 1):
         append_game(log_path, records, max_steps=spec.max_steps)
         s = GameStats(task["game_id"], len(records), records[-1].success, wall,
                       sum(r.latency_s for r in records), sum(r.output_tokens for r in records),
@@ -185,44 +214,68 @@ def mock_policy(messages) -> str:
 # ----------------------------------------------------------------------------- CLI
 
 
-def model_label(model_key: str, thinking: Optional[bool]) -> str:
+THINKING_MODES = ("on", "off", "after_error")
+
+
+def model_label(model_key: str, thinking, budget: Optional[int] = None) -> str:
+    """Log label: qwen3-8b-think / -nothink / -think-after-error, plus -b<budget>."""
     if thinking is None:
-        return model_key
-    return f"{model_key}-{'think' if thinking else 'nothink'}"
+        label = model_key
+    elif thinking == "after_error":
+        label = f"{model_key}-think-after-error"
+    else:
+        label = f"{model_key}-{'think' if thinking else 'nothink'}"
+    return f"{label}-b{budget}" if budget is not None else label
 
 
 def build_client(args, models_cfg: dict, base_cfg: dict):
     if args.mock:
         return MockClient(mock_policy), "mock", {"mock": True}
     m = models_cfg["models"][args.model]
-    thinking = None
+    mode = getattr(args, "thinking", None)
+    budget = getattr(args, "thinking_budget", None)
     if m.get("thinking_switch"):
-        if args.thinking is None:
-            raise SystemExit(f"{args.model} has a thinking switch: pass --thinking on|off")
-        thinking = args.thinking == "on"
-    elif args.thinking is not None:
+        if mode is None:
+            raise SystemExit(f"{args.model} has a thinking switch: pass --thinking on|off|after_error")
+    elif mode is not None:
         raise SystemExit(f"{args.model} has no thinking switch; drop --thinking")
+    if budget is not None and mode not in ("on", "after_error"):
+        raise SystemExit("--thinking-budget needs --thinking on or after_error")
+    thinking = None if mode is None else (mode == "on")   # client default; after_error switches per call
     s = models_cfg["sampling"]
     max_tokens = s["max_tokens_thinking"] if thinking else s["max_tokens"]
     served = args.served_name or m.get("served_name", args.model)
     client = OpenAIChatClient(
         base_url=args.base_url or f"http://localhost:{models_cfg['serving']['port']}/v1",
-        model=served, max_tokens=max_tokens, temperature=s["temperature"], top_p=s["top_p"],
-        seed=base_cfg["seed"], enable_thinking=thinking,
+        model=served, max_tokens=s["max_tokens"], temperature=s["temperature"], top_p=s["top_p"],
+        seed=base_cfg["seed"], enable_thinking=thinking, thinking_max_tokens=s["max_tokens_thinking"],
+        thinking_budget=budget, answer_max_tokens=s["max_tokens"],
     )
     sampling = {"served_model": served, "max_tokens": max_tokens, "temperature": s["temperature"],
                 "top_p": s["top_p"], "seed": base_cfg["seed"], "enable_thinking": thinking}
-    return client, model_label(args.model, thinking), sampling
+    if mode == "after_error":
+        client = AfterErrorThinkingClient(client)
+        sampling.update(thinking_mode="after_error", max_tokens_thinking=s["max_tokens_thinking"])
+    if budget is not None:
+        sampling["thinking_budget"] = budget
+    label = model_label(args.model, "after_error" if mode == "after_error" else thinking, budget)
+    return client, label, sampling
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", default="qwen2.5-7b", help="key in configs/models.yaml")
-    ap.add_argument("--thinking", choices=["on", "off"], default=None, help="Qwen3 only")
+    ap.add_argument("--thinking", choices=THINKING_MODES, default=None,
+                    help="models with a thinking switch only; after_error = think only after a mistake")
+    ap.add_argument("--thinking-budget", type=int, default=None,
+                    help="max thinking tokens per step; then the block is closed and the model answers")
     ap.add_argument("--setting", choices=["normal", "forced_error"], required=True)
     ap.add_argument("--tasks", required=True, help="task list JSON (data/tasks/...)")
     ap.add_argument("--run-id", required=True)
     ap.add_argument("--limit", type=int, default=None, help="play only the first N games of the list")
+    ap.add_argument("--parallel", type=int, default=1,
+                    help="games played at once (separate processes; vLLM batches them). Not part of "
+                         "run_config, so a run can be resumed with another value")
     ap.add_argument("--base-url", default=None)
     ap.add_argument("--served-name", default=None, help="model name the server uses (default from config)")
     ap.add_argument("--mock", action="store_true", help="scripted mock model, no server (CPU dry run)")
@@ -246,7 +299,7 @@ def main(argv=None):
     def factory(game_id):
         return AlfWorldGame(game_id, base_cfg["max_steps"], data_root=args.alfworld_data)
 
-    stats = run(spec, tasks["games"], client, logs_dir, factory, limit=args.limit)
+    stats = run(spec, tasks["games"], client, logs_dir, factory, limit=args.limit, parallel=args.parallel)
     if stats:
         n = len(stats)
         print(f"[{args.run_id}] played {n} games, solved {sum(s.success for s in stats)}, "

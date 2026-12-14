@@ -1,6 +1,11 @@
 """QLoRA fine-tuning (transformers + peft + bitsandbytes), all settings from a YAML config.
 
     python -m src.train.train --config configs/train_m1.yaml
+    python -m src.train.train --config configs/train_m3.yaml          # M2 / M3 / *_qwen3 alike
+
+M1-M3 configs differ only in `data.path` and `output_dir`; the *_qwen3 configs also set
+base_model and the `masking` block (render mode + chat-template kwargs, see
+src.train.masking). Messages with "loss": false (M3 error turns) get no loss.
 
 Qwen2.5-7B-Instruct in 4-bit NF4 with fp16 compute (T4: no bf16), LoRA on every linear
 layer. Labels are built by src.train.masking (agent turns only), so the plain
@@ -53,16 +58,32 @@ def load_examples(path: Path) -> List[dict]:
         return [json.loads(l) for l in fh]
 
 
-def tokenize_dataset(examples: List[dict], tokenizer, max_length: int):
+def masking_options(cfg: dict) -> dict:
+    """Render mode and chat-template kwargs from the optional `masking` block.
+
+    Default ("full", no kwargs) is the Qwen2.5 behaviour; Qwen3 configs set
+    mode: inference and template_kwargs: {enable_thinking: false}.
+    """
+    m = cfg.get("masking") or {}
+    return {"mode": m.get("mode", "full"), "template_kwargs": m.get("template_kwargs") or None}
+
+
+def tokenize_dataset(examples: List[dict], tokenizer, max_length: int, mode: str = "full",
+                     template_kwargs: Optional[dict] = None):
     from datasets import Dataset
 
-    rows, truncated = [], 0
+    rows, truncated, trained, total, masked_turns = [], 0, 0, 0, 0
     for ex in examples:
-        t = tokenize_with_labels(ex["messages"], tokenizer, max_length)
+        t = tokenize_with_labels(ex["messages"], tokenizer, max_length, mode=mode, template_kwargs=template_kwargs)
         truncated += t.pop("truncated")
+        trained += sum(l != -100 for l in t["labels"])
+        total += len(t["input_ids"])
+        masked_turns += sum(m.get("loss", True) is False for m in ex["messages"])
         rows.append(t)
     if truncated:
         print(f"WARNING: {truncated} examples truncated to max_length={max_length}")
+    print(f"tokenized {len(rows)} examples: {total} tokens, {trained} with loss, "
+          f"{masked_turns} agent turns masked (loss: false), mode={mode}")
     return Dataset.from_list(rows)
 
 
@@ -142,7 +163,7 @@ def train(cfg: dict, max_steps: Optional[int] = None, output_dir: Optional[Path]
     examples = load_examples(resolve(cfg["data"]["path"]))
     if len(examples) != cfg["data"]["n_examples"]:
         raise SystemExit(f"expected {cfg['data']['n_examples']} examples, found {len(examples)}")
-    ds = tokenize_dataset(examples, tok, cfg["max_length"])
+    ds = tokenize_dataset(examples, tok, cfg["max_length"], **masking_options(cfg))
     model = build_model(cfg)
     trainer = Trainer(
         model=model, args=training_args(cfg, output_dir, max_steps), train_dataset=ds,

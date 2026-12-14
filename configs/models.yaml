@@ -1,8 +1,14 @@
 # Models and serving settings for vLLM on Kaggle T4s (no bf16 -> dtype half).
 # Weights in fp16: Qwen2.5-7B ~15.2 GB, Qwen3-8B ~16.4 GB -> neither fits one 16 GB T4,
 # so the default is tensor parallel over 2xT4. `--awq` serves the AWQ checkpoint on 1 T4.
+#
+# Per-model keys: hf_id (hub id or path), served_name, thinking_switch, optional awq_id,
+# max_model_len (overrides serving.max_model_len), gated (needs HF_TOKEN with access),
+# train_config (fine-tuned models: src.serve.merge merges <output_dir>/final of that
+# config into hf_id before serving; src.eval.suite does this automatically).
 
 models:
+  # ---------------------------------------------------------------- M0: base models
   qwen2.5-7b:
     hf_id: Qwen/Qwen2.5-7B-Instruct
     awq_id: Qwen/Qwen2.5-7B-Instruct-AWQ
@@ -13,10 +19,67 @@ models:
     awq_id: Qwen/Qwen3-8B-AWQ
     served_name: qwen3-8b
     thinking_switch: true      # chat_template_kwargs={"enable_thinking": true/false}
+
+  # ---------------------------------------------------------------- fine-tuned (QLoRA, merged fp16)
+  # Merged into /tmp (outside /kaggle/working: 15+ GB each would not fit the saved output).
   m1:
-    hf_id: outputs/m1-merged   # written by src/serve/merge.py (repo-relative path)
+    hf_id: /tmp/merged/m1
     served_name: m1
     thinking_switch: false
+    train_config: configs/train_m1.yaml
+  m2:
+    hf_id: /tmp/merged/m2
+    served_name: m2
+    thinking_switch: false
+    train_config: configs/train_m2.yaml
+  m3:
+    hf_id: /tmp/merged/m3
+    served_name: m3
+    thinking_switch: false
+    train_config: configs/train_m3.yaml
+  m1-qwen3:
+    hf_id: /tmp/merged/m1_qwen3
+    served_name: m1-qwen3
+    thinking_switch: true
+    train_config: configs/train_m1_qwen3.yaml
+  m2-qwen3:
+    hf_id: /tmp/merged/m2_qwen3
+    served_name: m2-qwen3
+    thinking_switch: true
+    train_config: configs/train_m2_qwen3.yaml
+  m3-qwen3:
+    hf_id: /tmp/merged/m3_qwen3
+    served_name: m3-qwen3
+    thinking_switch: true
+    train_config: configs/train_m3_qwen3.yaml
+
+  # ---------------------------------------------------------------- generations (7-8B)
+  qwen1.5-7b:
+    hf_id: Qwen/Qwen1.5-7B-Chat
+    awq_id: Qwen/Qwen1.5-7B-Chat-AWQ
+    served_name: qwen1.5-7b
+    thinking_switch: false
+  qwen2-7b:
+    hf_id: Qwen/Qwen2-7B-Instruct
+    awq_id: Qwen/Qwen2-7B-Instruct-AWQ
+    served_name: qwen2-7b
+    thinking_switch: false
+  llama2-7b:
+    hf_id: meta-llama/Llama-2-7b-chat-hf
+    served_name: llama2-7b
+    thinking_switch: false
+    max_model_len: 4096        # the model's context length
+    gated: true
+  llama3-8b:
+    hf_id: meta-llama/Meta-Llama-3-8B-Instruct
+    served_name: llama3-8b
+    thinking_switch: false
+    gated: true
+  llama3.1-8b:
+    hf_id: meta-llama/Llama-3.1-8B-Instruct
+    served_name: llama3.1-8b
+    thinking_switch: false
+    gated: true
 
 serving:
   dtype: half

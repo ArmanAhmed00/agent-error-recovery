@@ -9,8 +9,16 @@ server_logs/
 # regenerable with `python -m src.train.build_m1` (seeded); data_card.* is committed
 data/m1/train.jsonl
 data/m1/trajectories.jsonl
+data/m1/trajectories_debug.jsonl
+# regenerable with `python -m src.train.build_correction`; data_card.* is committed
+data/m2/train.jsonl
+data/m2/corrections.jsonl
+data/m3/train.jsonl
+# suite / compare / dashboard outputs (results/ of a Kaggle run is downloaded, not committed)
+results/
 # Kaggle results downloaded with `kaggle kernels output`
 kaggle_out/
+kaggle/*/results/
 
 # ALFWorld game files (alfworld-download)
 alfworld_data/

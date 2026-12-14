@@ -1,0 +1,62 @@
+# Experiment conditions for src.eval.suite (play + score) and src.eval.compare (tables).
+#
+# A condition = one model from configs/models.yaml + its thinking mode (+ budget), played
+# on a task list in every setting. Run ids are  <condition>__<setting>__<task list name>,
+# e.g. m1__forced_error__eval_ood_134. Runs are resume-safe (finished games are skipped),
+# so a group can be spread over several Kaggle sessions if logs/ is carried over.
+#
+# Everything uses the same prompt, parser, step limit, greedy sampling and forced step.
+
+task_lists:
+  full: data/tasks/eval_ood_134.json      # all 134 unseen games
+  subset: data/tasks/eval_ood_40.json     # stratified 40 (long thinking, older models)
+default_tasks: full
+settings: [normal, forced_error]
+parallel: 8        # games played at once per run (vLLM batches them); keep it the same for compared runs
+
+conditions:
+  # --------------------------------------------------- fine-tuning lever, Qwen2.5-7B
+  qwen2.5-7b:            {model: qwen2.5-7b}                       # M0
+  m1:                    {model: m1}                               # expert data
+  m2:                    {model: m2}                               # correction data
+  m3:                    {model: m3}                               # correction data, error turns masked
+
+  # --------------------------------------------------- thinking lever, Qwen3-8B
+  qwen3-8b-nothink:          {model: qwen3-8b, thinking: "off"}
+  qwen3-8b-think-b512:       {model: qwen3-8b, thinking: "on", budget: 512}     # short budget
+  qwen3-8b-think:            {model: qwen3-8b, thinking: "on", tasks: subset}   # long (4096 cap)
+  qwen3-8b-think-after-error: {model: qwen3-8b, thinking: after_error}          # MVP agent
+
+  # --------------------------------------------------- fine-tuning on Qwen3-8B (+ combined levers)
+  m1-qwen3-nothink:      {model: m1-qwen3, thinking: "off"}
+  m2-qwen3-nothink:      {model: m2-qwen3, thinking: "off"}
+  m3-qwen3-nothink:      {model: m3-qwen3, thinking: "off"}
+  m3-qwen3-think-after-error: {model: m3-qwen3, thinking: after_error}
+  m3-qwen3-think:        {model: m3-qwen3, thinking: "on", tasks: subset}
+
+  # --------------------------------------------------- generation lever (older models on the subset first)
+  qwen1.5-7b:            {model: qwen1.5-7b}
+  qwen2-7b:              {model: qwen2-7b}
+  llama2-7b:             {model: llama2-7b, tasks: subset}
+  llama3-8b:             {model: llama3-8b}
+  llama3.1-8b:           {model: llama3.1-8b}
+
+# Groups: what one notebook run plays, and what one comparison table shows.
+# `reference` is the condition every other one is compared with (paired, same games).
+groups:
+  finetune:
+    reference: qwen2.5-7b
+    conditions: [qwen2.5-7b, m1, m2, m3]
+  thinking:
+    reference: qwen3-8b-nothink
+    conditions: [qwen3-8b-nothink, qwen3-8b-think-b512, qwen3-8b-think-after-error, qwen3-8b-think]
+  finetune_qwen3:
+    reference: qwen3-8b-nothink
+    conditions: [qwen3-8b-nothink, m1-qwen3-nothink, m2-qwen3-nothink, m3-qwen3-nothink,
+                 m3-qwen3-think-after-error, m3-qwen3-think]
+  generations:
+    reference: qwen2.5-7b
+    conditions: [qwen1.5-7b, qwen2-7b, qwen2.5-7b, qwen3-8b-nothink, llama2-7b, llama3-8b, llama3.1-8b]
+  levers:            # the headline comparison: one row per lever, same reference
+    reference: qwen2.5-7b
+    conditions: [qwen2.5-7b, qwen3-8b-nothink, qwen3-8b-think-after-error, m1, m3, m3-qwen3-think-after-error]

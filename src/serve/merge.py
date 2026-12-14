@@ -2,6 +2,8 @@
 
     python -m src.serve.merge --adapter outputs/m1/final --out outputs/m1-merged
     python -m src.serve.merge --out outputs/m1-merged --check-vllm   # in the vLLM env
+    python -m src.serve.merge --config configs/train_m3.yaml --out /tmp/merged/m3   # any variant
+                                                       # (src.eval.suite does this per models.yaml)
 
 The base is loaded in fp16 on CPU (needs ~16 GB RAM; Kaggle has 30 GB), so merging does
 not depend on bitsandbytes and the merged weights are plain fp16. --check-vllm loads the

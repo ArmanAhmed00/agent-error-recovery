@@ -45,7 +45,8 @@ def timing_table(stats: List[GameStats]) -> str:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", default="qwen2.5-7b")
-    ap.add_argument("--thinking", choices=["on", "off"], default=None)
+    ap.add_argument("--thinking", choices=["on", "off", "after_error"], default=None)
+    ap.add_argument("--thinking-budget", type=int, default=None)
     ap.add_argument("--games", type=int, default=5)
     ap.add_argument("--tasks", default=str(REPO_ROOT / "data" / "tasks" / "eval_ood_40.json"))
     ap.add_argument("--base-url", default=None)

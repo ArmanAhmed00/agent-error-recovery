@@ -36,14 +36,14 @@ def vllm_command(model_key: str, models_cfg: dict, awq: bool = False) -> List[st
         weights, tp, quant = m["awq_id"], 1, ["--quantization", "awq"]
     else:
         weights, tp, quant = m["hf_id"], s["tensor_parallel_size"], []
-    if not weights.startswith(("Qwen/", "/")) and (REPO_ROOT / weights).exists():
+    if not weights.startswith("/") and (REPO_ROOT / weights).exists():
         weights = str(REPO_ROOT / weights)
     return [
         "vllm", "serve", weights,
         "--served-model-name", m["served_name"],
         "--dtype", s["dtype"],
         "--tensor-parallel-size", str(tp),
-        "--max-model-len", str(s["max_model_len"]),
+        "--max-model-len", str(m.get("max_model_len", s["max_model_len"])),
         "--gpu-memory-utilization", str(s["gpu_memory_utilization"]),
         "--port", str(s["port"]),
         "--seed", str(s["seed"]),
@@ -82,6 +82,10 @@ def main(argv=None):
     print(shlex.join(cmd))
     if args.print:
         return
+    m = cfg["models"][args.model]
+    if m.get("train_config") and not args.awq and not Path(cmd[2]).exists():
+        raise SystemExit(f"{args.model}: merged weights {cmd[2]} not found. Merge the adapter first: "
+                         f"python -m src.serve.merge --config {m['train_config']} --out {m['hf_id']}")
     log_dir = REPO_ROOT / "server_logs"
     log_dir.mkdir(exist_ok=True)
     log_path = log_dir / f"{args.model}{'-awq' if args.awq else ''}.log"
